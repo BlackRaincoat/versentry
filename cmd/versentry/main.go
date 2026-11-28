@@ -53,6 +53,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newRunCmd(&configPath, &logLevel))
 	root.AddCommand(newLinksCmd(&configPath, &logLevel))
 	root.AddCommand(newNotifyTestCmd(&configPath, &logLevel))
+	root.AddCommand(newTriggerCmd())
 	root.AddCommand(newHealthCmd(&configPath))
 	root.AddCommand(newVersionCmd())
 

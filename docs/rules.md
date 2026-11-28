@@ -95,6 +95,19 @@ rules:
 
 Versentry is notify-only: by default it selects the **newest** suitable tag (any major) and notifies if that tag is newer than the running one. Cross-major changes appear as `2.8.1 → 3.2.0 (major)` in default templates (`Bump=major` for custom templates).
 
+### Same-major line next to a major update
+
+A new major does not hide patches in the line you run. When the newest tag is a new major, Versentry also reports the newest tag still in your major:
+
+```
+db: 16.4 → 18.1 (major), in 16.x: 16.6
+```
+
+- It uses the same `include` / `exclude` filters and the same [`min_age`](configuration.md#minimum-image-age-min_age) as the main update; if every newer tag in the line is too young, the line part is left out and the major update is still sent.
+- A new tag in the line (`16.6` → `16.7` while `18.1` stays) is a new notification.
+- Not shown for a bare major tag (`postgres:16` already follows its line) or when you pin the line with `include` (then the update itself is in the line). Semver tags only; dotted numeric tags (`v0.63.1.3`) report the newest tag only.
+- Templates: `{{.SameMajorTag}}`; webhook JSON: `same_major_tag`.
+
 There is **no** `allow_major` (or similar) flag. To ignore newer majors, narrow `include` to your line:
 
 ```yaml

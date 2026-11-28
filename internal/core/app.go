@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -105,6 +106,8 @@ func NewApp(cfg *config.Config, log *slog.Logger) (*App, error) {
 	if log == nil {
 		log = slog.Default()
 	}
+
+	warnUnknownPluginKeys(cfg, log)
 
 	prov, err := provider.New(cfg.Provider.Type, cfg.Provider.Config)
 	if err != nil {
@@ -604,4 +607,24 @@ func newScheduleSource(cfg *config.Config, log *slog.Logger) (<-chan time.Time, 
 	reset := func() { ticker.Reset(interval) }
 	log.Info("using interval schedule", "interval", interval)
 	return ticker.C, stop, reset, nil
+}
+
+// warnUnknownPluginKeys reports keys beside type / name / config in plugin
+// entries: `- type: ntfy` followed by `url:` instead of `config: {url: …}` is
+// otherwise silently dropped and surfaces later as "url is required".
+func warnUnknownPluginKeys(cfg *config.Config, log *slog.Logger) {
+	warn := func(section string, p config.PluginConfig) {
+		if len(p.UnknownKeys) == 0 {
+			return
+		}
+		log.Warn("unknown keys in config entry ignored; plugin settings go under config:",
+			"section", section, "type", p.Type, "keys", strings.Join(p.UnknownKeys, ","))
+	}
+	warn("provider", cfg.Provider)
+	for i, r := range cfg.Registries {
+		warn(fmt.Sprintf("registries[%d]", i), r)
+	}
+	for i, n := range cfg.Notifiers {
+		warn(fmt.Sprintf("notifiers[%d]", i), n)
+	}
 }

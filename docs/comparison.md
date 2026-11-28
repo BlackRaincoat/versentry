@@ -44,11 +44,11 @@ Implemented today:
 
 Snapshot as of **November 2026**, versions as in the column headers; other projects move fast — check their docs for the current state.
 
-| | Versentry | [WUD](https://github.com/getwud/wud) 9.8.0 | [Diun](https://github.com/crazy-max/diun) 4.33.1 | [Watchtower](https://github.com/nicholas-fedor/watchtower) (fork) 1.24.1 | [dockcheck](https://github.com/mag37/dockcheck) 0.8.4 | [Cup](https://github.com/sergi0g/cup) 3.6.0 |
+| | Versentry | [WUD](https://github.com/getwud/wud) 9.9.0 | [Diun](https://github.com/crazy-max/diun) 4.34.0 | [Watchtower](https://github.com/nicholas-fedor/watchtower) (fork) 1.24.2 | [dockcheck](https://github.com/mag37/dockcheck) 0.8.4 | [Cup](https://github.com/sergi0g/cup) 3.6.0 |
 |--|--|--|--|--|--|--|
 | **Changes containers** | never | optional (update triggers) | never | yes (`--monitor-only` to only notify) | yes, interactive or auto (`-n` = check only) | never |
 | **Web UI** | no | yes | no | no | no | yes |
-| **Finds newer version tags** | yes (semver / numeric) | yes (semver) | with `watch_repo` (new tags) | no — same tag only | no — same tag only | yes (semver) |
+| **Finds newer version tags** | yes (semver / numeric) | yes (semver) | with `watchMode` (newer semver, or all new tags) | no — same tag only | no — same tag only | yes (semver) |
 | **Rebuild of the same tag (digest)** | yes (optionally only when the OCI version changes) | yes (default off for Docker Hub) | yes (default) | yes | yes | yes |
 | **Per-image tag policy** | central `rules:` + label override per container | labels per container (regex with `${major}` / `${flavor}` variables); digest watching also set centrally by container name | labels per container + global defaults | — | — | ignore update type globally or per image; exclude images |
 | **Default scope** | all running (opt-in available, central list or label) | all (opt-in via label; name / label regex per watcher) | opt-in via label | all (opt-in via label, name/image lists) | all Compose containers (name include / exclude, label opt-in) | all local images (exclude list) |

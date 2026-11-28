@@ -269,6 +269,12 @@ func (s *Store) clock() time.Time {
 
 func targetFor(u model.UpdateAvailable) (mode, value string) {
 	if u.LatestTag != "" {
+		// A new tag in the running major line (16.6 → 16.7 beside an unchanged
+		// 18.1) is a new target too; "18.1" alone stays as before, so entries
+		// written without SameMajorTag are not re-notified.
+		if u.SameMajorTag != "" {
+			return "semver", u.LatestTag + "|" + u.SameMajorTag
+		}
 		return "semver", u.LatestTag
 	}
 	return "digest", normalizeDigest(u.RemoteDigest)

@@ -69,7 +69,7 @@ Generic HTTP POST (custom hooks). Shared HTTP retry helper with Telegram. Logs o
 
 Set `url`, `Authorization`, and `proxy` via env (`VERSENTRY_WEBHOOK_URL`, `VERSENTRY_WEBHOOK_AUTHORIZATION`, `VERSENTRY_WEBHOOK_PROXY`) or YAML — see [Configuration — environment variables](configuration.md#environment-variables).
 
-**Default JSON payload** (no `template`): envelope with `instance`, `count`, and `updates[]`. Each update has `container`, `image`, `host`, `current_tag`, `latest_tag`, `change`, `url`, `mode` (`semver` or `digest`), optional `bump` (`major`/`minor`/`patch` when applicable), optional `current_version` / `latest_version` / `latest_created` (RFC 3339) — see [Version and build time](#version-and-build-time) — and `reminder: true` on [`remind_after`](configuration.md#reminders-remind_after) repeats. In `simple` mode the same envelope is sent with `count: 1`.
+**Default JSON payload** (no `template`): envelope with `instance`, `count`, and `updates[]`. Each update has `container`, `image`, `host`, `current_tag`, `latest_tag`, `change`, `url`, `mode` (`semver` or `digest`), optional `bump` (`major`/`minor`/`patch` when applicable), optional `same_major_tag` (beside a major update, the newest tag still in the running major — see [Rules](rules.md#same-major-line-next-to-a-major-update)), optional `current_version` / `latest_version` / `latest_created` (RFC 3339) — see [Version and build time](#version-and-build-time) — and `reminder: true` on [`remind_after`](configuration.md#reminders-remind_after) repeats. In `simple` mode the same envelope is sent with `count: 1`.
 
 **Custom `template`:** `simple` mode receives one update as `ItemData`. `digest` mode receives the full payload struct (`Instance`, `Count`, `Updates` slice). Default `Content-Type` is `application/json`; override via `headers`.
 
@@ -161,6 +161,7 @@ Set `url`, `topic`, optional `token`, and optional `proxy` via env (`VERSENTRY_N
 | `mode` | no | `digest` | `simple` (one push per update) or `digest` (one push per batch) |
 | `item_template` | no | built-in | Go `text/template` for one update (markdown) |
 | `digest_template` | no | built-in | Wrapper for a batch of items |
+| `headers` | no | — | Extra HTTP headers, e.g. for an auth proxy in front of ntfy (Cloudflare Access `CF-Access-Client-Id` / `-Secret`). Values may use `${ENV_VAR}`. `Content-Type` is set by the notifier and cannot be overridden; `Authorization` is allowed only without `token`. Values are never logged |
 | `proxy` | no | — | Optional `socks5://…` or `http://…` |
 | `timeout` | no | `10s` | HTTP timeout per attempt |
 | `retries` | no | `3` | HTTP attempts per POST |
@@ -403,10 +404,11 @@ Shared field builders live in `internal/notifier/format` (`ItemData`, `Payload`)
 | `{{.Container}}` | Container name |
 | `{{.Image}}` | Image repo (`library/caddy`) |
 | `{{.Tag}}` | Current tag (`event.CurrentTag`) |
-| `{{.Change}}` | Ready-made change line: `2.11.3 → 2.11.4`, or `2.8.1 → 3.2.0 (major)` for cross-major; for digest updates `2.3.1 → 2.4.0` / `2.3.1 rebuilt` / `new image 2.4.0` when the image has a version label, else `digest changed: abc123… → def456…`. A known build time appends ` (built 3 days ago)` |
+| `{{.Change}}` | Ready-made change line: `2.11.3 → 2.11.4`, or `2.8.1 → 3.2.0 (major)` for cross-major, plus `, in 2.x: 2.9.4` when the running major has a newer tag too; for digest updates `2.3.1 → 2.4.0` / `2.3.1 rebuilt` / `new image 2.4.0` when the image has a version label, else `digest changed: abc123… → def456…`. A known build time appends ` (built 3 days ago)` |
 | `{{.URL}}` | Web link (may be empty) — see [Notification URLs](#notification-urls) |
 | `{{.CurrentTag}}` | Current tag (same value as `Tag`) |
 | `{{.LatestTag}}` | Newer tag (empty for digest-only updates) |
+| `{{.SameMajorTag}}` | Beside a major update: newest tag still in the running major (`16.6` for `16.4 → 18.1`); empty otherwise |
 | `{{.Host}}` | Registry host |
 | `{{.Bump}}` | `major` / `minor` / `patch` for tag updates, and for digest updates whose versions (see [Version and build time](#version-and-build-time)) are both semver; empty otherwise. Optional — old templates that omit it keep working. Default text only appends ` (major)` to `Change` for cross-major. |
 | `{{.Reminder}}` | `true` when this is a [`remind_after`](configuration.md#reminders-remind_after) repeat of an already-notified update. Default `Change` text already ends with ` (reminder)`. |

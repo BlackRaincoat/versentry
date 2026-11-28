@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   packages: write
+  id-token: write # cosign keyless signing (Sigstore OIDC certificate for this workflow)
 
 jobs:
   docker:
@@ -50,6 +51,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -65,6 +67,26 @@ jobs:
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
             COMMIT=${{ github.sha }}
+          # Supply-chain attestations stored in the image index (platform
+          # unknown/unknown manifests; Versentry itself skips them when it
+          # reads an index). Build args above hold no secrets.
+          sbom: true
+          provenance: mode=max
+
+      - uses: sigstore/cosign-installer@v3
+
+      # Keyless: the certificate binds the signature to this workflow and tag
+      # (verify with --certificate-identity-regexp, see docs/deployment.md).
+      # Signs the index digest once per repository; tags are not re-signed.
+      - name: Sign images
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          for image in $(printf '%s\n' "$TAGS" | sed 's/:[^:/]*$//' | sort -u); do
+            cosign sign --yes "${image}@${DIGEST}"
+          done
 
       # After images succeed — create the GitHub Release for this tag.
       - name: Extract CHANGELOG section for tag

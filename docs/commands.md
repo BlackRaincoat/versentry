@@ -10,6 +10,7 @@ Back to [README](../README.md) · [Configuration overview](configuration.md)
 | `versentry run` | Periodic checks until SIGINT/SIGTERM (suppresses repeat notifications via state file) |
 | `versentry links` | Print notification URLs for monitored containers (no registry calls, no notify/state) |
 | `versentry notify-test` | Send a sample notification (one semver + one digest update) through every configured notifier; no Docker/registry calls, no state |
+| `versentry trigger` | Ask the running `versentry run` for a check now: `docker exec versentry versentry trigger` (scheduled, `SIGUSR1`) or `… trigger --full` (`SIGUSR2`). Refuses to signal anything but `versentry run` |
 | `versentry health` | Liveness probe: Docker provider + fresh run-pass stamp (for Docker HEALTHCHECK) |
 | `versentry version` | Print build version |
 
@@ -113,7 +114,7 @@ With **`interval`**, the ticker resets after a scheduled tick, the initial check
 
 With **`schedule`** (cron), wall-clock slots are unchanged; none of the signals shift the cron expression.
 
-Docker `docker kill` examples: [Deployment — signals](deployment.md#signals).
+In Docker send signals with `docker exec versentry versentry trigger [--full]`, not `docker kill` — see [Deployment — signals](deployment.md#signals).
 
 ## What it does and does not do
 

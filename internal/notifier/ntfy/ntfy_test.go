@@ -549,3 +549,58 @@ func newTestNotifier(t *testing.T, cfg map[string]any) *Notifier {
 	out.sleep = httpretry.SleepContext
 	return out
 }
+
+func TestCustomHeaders(t *testing.T) {
+	t.Setenv("VT_CF_SECRET", "s3cret")
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	n := newTestNotifier(t, map[string]any{
+		"url":   srv.URL,
+		"topic": "t",
+		"token": "tk_secret",
+		"headers": map[string]any{
+			"CF-Access-Client-Id":     "id.access",
+			"CF-Access-Client-Secret": "${VT_CF_SECRET}",
+		},
+	})
+	if err := n.Notify(context.Background(), []model.UpdateAvailable{
+		{Container: model.Container{Name: "a"}, CurrentTag: "1", LatestTag: "2"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("Cf-Access-Client-Id") != "id.access" || got.Get("Cf-Access-Client-Secret") != "s3cret" {
+		t.Fatalf("custom headers = %v", got)
+	}
+	if got.Get("Authorization") != "Bearer tk_secret" || got.Get("Content-Type") != "application/json" {
+		t.Fatalf("own headers = %v", got)
+	}
+}
+
+func TestCustomHeadersConflicts(t *testing.T) {
+	cases := map[string]map[string]any{
+		"content-type": {"url": "https://ntfy.example.com", "topic": "t",
+			"headers": map[string]any{"content-type": "text/plain"}},
+		"authorization with token": {"url": "https://ntfy.example.com", "topic": "t", "token": "tk",
+			"headers": map[string]any{"Authorization": "Basic eDp5"}},
+		"not a map": {"url": "https://ntfy.example.com", "topic": "t", "headers": "X-A: b"},
+	}
+	for name, cfg := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := New(cfg); err == nil {
+				t.Fatal("want a config error")
+			} else if strings.Contains(err.Error(), "eDp5") {
+				t.Fatalf("error leaks the header value: %v", err)
+			}
+		})
+	}
+	// Authorization without token is allowed (e.g. Basic auth in front of ntfy).
+	if _, err := New(map[string]any{"url": "https://ntfy.example.com", "topic": "t",
+		"headers": map[string]any{"Authorization": "Basic eDp5"}}); err != nil {
+		t.Fatalf("Authorization without token: %v", err)
+	}
+}

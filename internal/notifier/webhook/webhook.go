@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"text/template"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/BlackRaincoat/versentry/internal/netutil"
 	"github.com/BlackRaincoat/versentry/internal/notifier"
 	"github.com/BlackRaincoat/versentry/internal/notifier/format"
+	"github.com/BlackRaincoat/versentry/internal/notifier/headers"
 	"github.com/BlackRaincoat/versentry/internal/notifier/httpretry"
 )
 
@@ -83,7 +83,7 @@ func New(cfg map[string]any) (notifier.Notifier, error) {
 		}
 	}
 
-	headers, err := parseHeaders(cfg)
+	hdr, err := headers.Parse(cfg, "webhook")
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func New(cfg map[string]any) (notifier.Notifier, error) {
 		host:         endpoint.Host,
 		instanceName: optionalString(cfg, "instance_name", ""),
 		mode:         mode,
-		headers:      headers,
+		headers:      hdr,
 		proxyURL:     proxyURL,
 		tmpl:         tmpl,
 		client:       client,
@@ -201,7 +201,7 @@ func (n *Notifier) postWithRetry(ctx context.Context, body []byte) error {
 			return httpretry.AttemptResult{Err: fmt.Errorf("create request: %w", err)}
 		}
 
-		n.applyHeaders(req)
+		headers.Apply(req, n.headers)
 		if req.Header.Get("Content-Type") == "" {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -223,41 +223,6 @@ func (n *Notifier) postWithRetry(ctx context.Context, body []byte) error {
 			RetryAfter: resp.Header.Get("Retry-After"),
 		}
 	})
-}
-
-func (n *Notifier) applyHeaders(req *http.Request) {
-	for k, vals := range n.headers {
-		req.Header.Del(k)
-		for _, v := range vals {
-			req.Header.Add(k, v)
-		}
-	}
-}
-
-func parseHeaders(cfg map[string]any) (http.Header, error) {
-	raw, ok := cfg["headers"]
-	if !ok || raw == nil {
-		return make(http.Header), nil
-	}
-
-	m, ok := raw.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("webhook config: headers must be a map")
-	}
-
-	header := make(http.Header)
-	for k, v := range m {
-		key := strings.TrimSpace(k)
-		if key == "" {
-			continue
-		}
-		val, ok := v.(string)
-		if !ok {
-			return nil, fmt.Errorf("webhook config: headers.%s must be a string", k)
-		}
-		header.Set(key, os.ExpandEnv(strings.TrimSpace(val)))
-	}
-	return header, nil
 }
 
 func requireString(cfg map[string]any, key string) (string, error) {

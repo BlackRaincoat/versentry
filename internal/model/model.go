@@ -18,6 +18,10 @@ type UpdateAvailable struct {
 	Repo       string
 	CurrentTag string
 	LatestTag  string
+	// SameMajorTag: with a cross-major tag update (Bump=major), the best newer
+	// tag still in the running major line (16.4 → 18.1 also offers 16.6);
+	// empty when there is none. Part of the notified target in state.
+	SameMajorTag string
 	// Bump is major|minor|patch for semver/numeric tag updates, and for digest
 	// updates whose OCI versions both parse as semver; empty otherwise.
 	Bump         string

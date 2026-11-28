@@ -35,6 +35,8 @@ type ItemData struct {
 	// Bump is major|minor|patch for tag updates and for digest updates with
 	// semver OCI versions; empty otherwise. Optional in templates.
 	Bump string
+	// SameMajorTag: best newer tag in the running major beside a major update.
+	SameMajorTag string
 	// Reminder is true when this target was notified before (remind_after).
 	Reminder bool
 	// CurrentVersion / LatestVersion: OCI version labels of the running and the
@@ -64,6 +66,8 @@ type UpdateEntry struct {
 	Mode       string `json:"mode"`
 	Bump       string `json:"bump,omitempty"`
 	Reminder   bool   `json:"reminder,omitempty"`
+	// SameMajorTag: best newer tag in the running major beside a major update.
+	SameMajorTag string `json:"same_major_tag,omitempty"`
 	// CurrentVersion / LatestVersion: OCI version labels (digest updates).
 	CurrentVersion string `json:"current_version,omitempty"`
 	LatestVersion  string `json:"latest_version,omitempty"`
@@ -100,6 +104,7 @@ func ItemFromEvent(instanceName string, event model.UpdateAvailable, escapeHTML 
 		Bump:       event.Bump,
 		Reminder:   event.Reminder,
 
+		SameMajorTag:   escape(event.SameMajorTag, escapeHTML),
 		CurrentVersion: escape(event.CurrentVersion, escapeHTML),
 		LatestVersion:  escape(event.LatestVersion, escapeHTML),
 		Built:          BuiltAgo(event),
@@ -121,6 +126,7 @@ func UpdateEntryFromEvent(event model.UpdateAvailable) UpdateEntry {
 		Bump:       event.Bump,
 		Reminder:   event.Reminder,
 
+		SameMajorTag:   event.SameMajorTag,
 		CurrentVersion: event.CurrentVersion,
 		LatestVersion:  event.LatestVersion,
 		LatestCreated:  createdRFC3339(event.LatestCreated),
@@ -157,7 +163,8 @@ func TrackingMode(event model.UpdateAvailable) string {
 
 // ChangeText formats the human-readable change line.
 // Cross-major updates (tags, or OCI versions of a digest update) append
-// " (major)"; minor/patch stay unmarked.
+// " (major)"; minor/patch stay unmarked. A tag update with SameMajorTag adds
+// ", in 16.x: 16.6".
 // Digest updates show OCI versions when known ("2.3.1 → 2.4.0", "2.3.1 rebuilt",
 // "new image 2.4.0"), else the two short digests. A known build time appends
 // " (built 3 days ago)"; a remind_after re-notification appends " (reminder)".
@@ -170,6 +177,9 @@ func ChangeText(event model.UpdateAvailable, escapeHTML bool) string {
 		s = left + " → " + right
 		if event.Bump == model.BumpMajor {
 			s += " (major)"
+		}
+		if event.SameMajorTag != "" {
+			s += ", in " + escape(majorLine(event.CurrentTag), escapeHTML) + ": " + escape(event.SameMajorTag, escapeHTML)
 		}
 	case event.LatestVersion != "":
 		latest := escape(event.LatestVersion, escapeHTML)
@@ -236,4 +246,13 @@ func escape(s string, escapeHTML bool) string {
 		return s
 	}
 	return html.EscapeString(s)
+}
+
+// majorLine names the running tag's major line for the change text: "16.4" →
+// "16.x", "v2.3.1" → "v2.x", "16.4-alpine" → "16.x".
+func majorLine(tag string) string {
+	if i := strings.IndexAny(tag, ".-+"); i > 0 {
+		return tag[:i] + ".x"
+	}
+	return tag + ".x"
 }

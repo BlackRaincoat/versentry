@@ -35,6 +35,30 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   -t versentry:local .
 ```
 
+## Verify the image
+
+Release images (from 1.8.0) on Docker Hub and GHCR are signed with [cosign](https://docs.sigstore.dev/) (keyless, by the GitHub release workflow) and carry an SBOM and build provenance.
+
+Check the signature — it proves the image was built by this repository's release workflow from a version tag:
+
+```bash
+cosign verify blackraincoat/versentry:1.8.0 \
+  --certificate-identity-regexp '^https://github.com/BlackRaincoat/versentry/\.github/workflows/release\.yml@refs/tags/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The same works for `ghcr.io/blackraincoat/versentry:1.8.0`. Read the SBOM (packages in the image) and the provenance (how it was built):
+
+```bash
+docker buildx imagetools inspect blackraincoat/versentry:1.8.0 --format '{{ json .SBOM }}'
+```
+
+```bash
+docker buildx imagetools inspect blackraincoat/versentry:1.8.0 --format '{{ json .Provenance }}'
+```
+
+The attestations live in the image index as extra `unknown/unknown` entries; `docker pull` ignores them.
+
 ## Container layout
 
 | Path | Purpose |
@@ -139,12 +163,19 @@ Stamp behavior: [Configuration — health stamp](configuration.md#health-stamp).
 
 <a id="signals"></a>
 
-Do **not** use `docker compose exec` for signals — use `docker kill` on the container.
+Start a check without restarting the container:
 
 ```bash
-docker kill --signal=SIGUSR1 versentry   # scheduled check now (respects state)
-docker kill --signal=SIGUSR2 versentry   # full check now (like versentry check)
+docker exec versentry versentry trigger          # scheduled check now (respects state)
 ```
+
+```bash
+docker exec versentry versentry trigger --full   # full check now (like versentry check)
+```
+
+`trigger` sends `SIGUSR1` / `SIGUSR2` to the `versentry run` process (PID 1) from inside the container.
+
+**Do not use `docker kill --signal=…`** (versions before 1.8.0 recommended it). Docker records any `docker kill`, whatever the signal, as a **manual stop**: a container with `restart: unless-stopped` is then **not started again** after a reboot or a Docker restart. If you used it, run `docker restart versentry` once to clear that mark.
 
 Bare process:
 

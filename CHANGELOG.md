@@ -6,6 +6,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-29
+
+### Added
+
+- `versentry trigger [--full]`: start a check in the running `versentry run` from inside its container — `docker exec versentry versentry trigger`. Replaces `docker kill --signal=SIGUSR1/SIGUSR2` in the docs.
+- Release images are signed with cosign (keyless, GitHub release workflow) and carry an SBOM and build provenance (`provenance: mode=max`). How to verify: [Deployment — Verify the image](docs/deployment.md#verify-the-image).
+- `headers` for the ntfy notifier, as for webhook — e.g. for an auth proxy in front of ntfy (Cloudflare Access). Values may use `${ENV_VAR}` and are never logged. `Content-Type` cannot be overridden; `Authorization` only without `token`.
+- A major tag update also names the newest tag still in the running major: `16.4 → 18.1 (major), in 16.x: 16.6`, so patches in your line are not hidden behind a new major. Same `include` / `exclude` and `min_age` as the main update; a new tag in the line is a new notification. Templates: `{{.SameMajorTag}}`; webhook JSON: `same_major_tag`. Semver tags only; not for bare major tags (`postgres:16`).
+
+### Fixed
+
+- After a reboot or a Docker restart, a Versentry container with `restart: unless-stopped` stayed stopped if checks had ever been started with `docker kill --signal=SIGUSR1/SIGUSR2`, as the docs recommended since 1.0: Docker records any `docker kill` as a manual stop. The docs now use `versentry trigger` via `docker exec`; if you used `docker kill`, run `docker restart versentry` once (recreating the container to upgrade, e.g. `docker compose up -d` after a pull, clears the mark too). The image also sets `STOPSIGNAL SIGTERM`, so a `docker kill` with another signal no longer disables the restart policy for the container's next exit.
+- A setting written beside `type` instead of under `config:` (e.g. `- type: ntfy` then `url:`) was dropped silently, so the error read `url is required`. Such keys in `notifiers`, `registries` and `provider` entries now log a startup WARN naming the entry and the keys; they are still ignored, so an existing config keeps starting.
+- Dependencies: OpenTelemetry (pulled in by the Docker client) updated to 1.47.0 for GO-2026-6974 (attribute length limit bypass in the tracing SDK). Versentry does not export traces; govulncheck flagged the reachable code path.
+
 ## [1.7.0] - 2026-11-23
 
 ### Added
@@ -223,6 +238,7 @@ First public release.
 - Multi-arch Docker image (amd64, arm64)
 - `VERSENTRY_*` environment variable overrides for secrets and paths
 
+[1.8.0]: https://github.com/BlackRaincoat/versentry/releases/tag/1.8.0
 [1.7.0]: https://github.com/BlackRaincoat/versentry/releases/tag/1.7.0
 [1.6.1]: https://github.com/BlackRaincoat/versentry/releases/tag/1.6.1
 [1.6.0]: https://github.com/BlackRaincoat/versentry/releases/tag/1.6.0

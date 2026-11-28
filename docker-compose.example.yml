@@ -8,8 +8,10 @@
 #   docker compose up -d
 #
 # Force checks without restarting the container:
-#   docker kill --signal=SIGUSR1 versentry   # scheduled check (respects state)
-#   docker kill --signal=SIGUSR2 versentry   # full check (like versentry check)
+#   docker exec versentry versentry trigger          # scheduled check (respects state)
+#   docker exec versentry versentry trigger --full   # full check (like versentry check)
+# Not docker kill --signal=…: Docker then treats the container as manually
+# stopped, and restart: unless-stopped does not bring it back after a reboot.
 
 services:
   versentry:

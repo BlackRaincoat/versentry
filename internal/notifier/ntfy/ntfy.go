@@ -17,6 +17,7 @@ import (
 	"github.com/BlackRaincoat/versentry/internal/netutil"
 	"github.com/BlackRaincoat/versentry/internal/notifier"
 	"github.com/BlackRaincoat/versentry/internal/notifier/format"
+	"github.com/BlackRaincoat/versentry/internal/notifier/headers"
 	"github.com/BlackRaincoat/versentry/internal/notifier/httpretry"
 )
 
@@ -55,6 +56,7 @@ type Notifier struct {
 	host         string
 	topic        string
 	token        string
+	headers      http.Header // user headers (proxy auth, …); never logged
 	mode         string
 	priority     int
 	tags         []string
@@ -155,11 +157,26 @@ func New(cfg map[string]any) (notifier.Notifier, error) {
 		return nil, fmt.Errorf("ntfy proxy: %w", err)
 	}
 
+	token := optionalString(cfg, "token", "")
+	hdr, err := headers.Parse(cfg, "ntfy")
+	if err != nil {
+		return nil, err
+	}
+	// Headers the notifier sets itself are not overridable: an ambiguous
+	// config fails at startup instead of silently losing one of the values.
+	if hdr.Get("Content-Type") != "" {
+		return nil, fmt.Errorf("ntfy config: headers.Content-Type is set by the notifier (JSON publish)")
+	}
+	if hdr.Get("Authorization") != "" && token != "" {
+		return nil, fmt.Errorf("ntfy config: set either token or headers.Authorization, not both")
+	}
+
 	return &Notifier{
 		endpoint:     endpoint,
 		host:         endpoint.Host,
 		topic:        topic,
-		token:        optionalString(cfg, "token", ""),
+		token:        token,
+		headers:      hdr,
 		mode:         mode,
 		priority:     priority,
 		tags:         tags,
@@ -304,6 +321,7 @@ func (n *Notifier) postWithRetry(ctx context.Context, body []byte) error {
 		if err != nil {
 			return httpretry.AttemptResult{Err: fmt.Errorf("create request: %w", err)}
 		}
+		headers.Apply(req, n.headers)
 		req.Header.Set("Content-Type", "application/json")
 		if n.token != "" {
 			req.Header.Set("Authorization", "Bearer "+n.token)

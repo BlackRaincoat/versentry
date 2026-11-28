@@ -483,6 +483,8 @@ notifiers:
     config: { … }
 ```
 
+Only `type`, `name` and `config` go at the entry level — every other setting (`url`, `topic`, `token`, …) belongs under `config:`. Any other key at the entry level is ignored with a startup WARN `unknown keys in config entry ignored; plugin settings go under config:` (`section=notifiers[1] keys=url,topic`). The same applies to `provider` and `registries` entries.
+
 ## How checks work
 
 1. List running containers (Docker socket); skip `exclude_containers` names and `versentry.watch=false` (OR).
@@ -503,6 +505,8 @@ While `versentry run` is active:
 | `SIGUSR1` | Scheduled check **now** (state suppress + state write) |
 | `SIGUSR2` | Full check **now** (like `versentry check` — no state read/write) |
 | `SIGINT` / `SIGTERM` | Stop the daemon (clean exit; not treated as an error) |
+
+In Docker: `docker exec versentry versentry trigger` (`SIGUSR1`) or `… trigger --full` (`SIGUSR2`) — not `docker kill`, see [Deployment — signals](deployment.md#signals).
 
 If a signal arrives while a check is already running, one follow-up check is queued (`SIGUSR2` overrides a queued `SIGUSR1`). No parallel checks.
 

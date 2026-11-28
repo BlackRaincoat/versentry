@@ -22,6 +22,30 @@ type PluginConfig struct {
 	// Optional; see NotifierIDs for the default.
 	Name   string         `yaml:"name"`
 	Config map[string]any `yaml:"config"`
+	// UnknownKeys lists keys of this entry other than type / name / config,
+	// in file order — usually settings that belong under config:. Ignored
+	// (NewApp warns), not an error, so an old stray key cannot break startup.
+	UnknownKeys []string `yaml:"-"`
+}
+
+// UnmarshalYAML decodes a plugin entry and records keys it does not know.
+func (p *PluginConfig) UnmarshalYAML(node *yaml.Node) error {
+	type plain PluginConfig
+	var out plain
+	if err := node.Decode(&out); err != nil {
+		return err
+	}
+	if node.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			switch k := node.Content[i].Value; k {
+			case "type", "name", "config":
+			default:
+				out.UnknownKeys = append(out.UnknownKeys, k)
+			}
+		}
+	}
+	*p = PluginConfig(out)
+	return nil
 }
 
 // RuleConfig is a per-image tag filter / detection track from the Versentry config.

@@ -441,3 +441,23 @@ func TestDigestModeState(t *testing.T) {
 		t.Fatal("expected changed digest to notify")
 	}
 }
+
+func TestSameMajorTagIsPartOfTheTarget(t *testing.T) {
+	base := model.UpdateAvailable{
+		Container: model.Container{Name: "db", ID: "abcdef123456"}, Host: "index.docker.io", Repo: "library/postgres",
+		CurrentTag: "16.4", LatestTag: "18.1", Bump: model.BumpMajor,
+	}
+	if mode, value := targetFor(base); mode != "semver" || value != "18.1" {
+		t.Fatalf("without same-major: %s %s (must stay as before)", mode, value)
+	}
+	with := base
+	with.SameMajorTag = "16.6"
+	if _, value := targetFor(with); value != "18.1|16.6" {
+		t.Fatalf("value = %q", value)
+	}
+	newer := base
+	newer.SameMajorTag = "16.7"
+	if _, v1 := targetFor(with); func() bool { _, v2 := targetFor(newer); return v1 == v2 }() {
+		t.Fatal("a new patch in the running major must be a new target")
+	}
+}

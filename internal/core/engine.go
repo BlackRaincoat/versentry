@@ -360,6 +360,9 @@ func (e *Engine) checkContainer(ctx context.Context, c model.Container, pass *re
 			Bump:       semverBump(current, latest),
 			CheckedAt:  time.Now().UTC(),
 		}
+		if update.Bump == model.BumpMajor {
+			update.SameMajorTag = e.sameMajorCandidate(ctx, c, parsed, reg, pass, minAge, selector, current, tags)
+		}
 		return containerResult{
 			Container:  c,
 			Status:     statusUpdate,
@@ -608,6 +611,9 @@ func (e *Engine) logContainerResult(r containerResult) {
 	case statusUpdate:
 		if r.LatestTag != "" {
 			attrs = append(attrs, "current", r.CurrentTag, "latest", r.LatestTag)
+			if r.Update != nil && r.Update.SameMajorTag != "" {
+				attrs = append(attrs, "same_major", r.Update.SameMajorTag)
+			}
 		} else {
 			attrs = append(attrs,
 				"tag", r.CurrentTag,

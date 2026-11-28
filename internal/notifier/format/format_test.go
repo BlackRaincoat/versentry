@@ -202,3 +202,18 @@ func TestVersionFieldsInTemplateAndJSON(t *testing.T) {
 		t.Fatalf("unknown details must be omitted: %s", plain)
 	}
 }
+
+func TestChangeTextSameMajorTag(t *testing.T) {
+	e := model.UpdateAvailable{CurrentTag: "16.4", LatestTag: "18.1", Bump: model.BumpMajor, SameMajorTag: "16.6"}
+	if got := ChangeText(e, false); got != "16.4 → 18.1 (major), in 16.x: 16.6" {
+		t.Fatalf("got %q", got)
+	}
+	if got := UpdateEntryFromEvent(e).SameMajorTag; got != "16.6" {
+		t.Fatalf("json same_major_tag = %q", got)
+	}
+	for tag, want := range map[string]string{"16.4": "16.x", "v2.3.1": "v2.x", "16.4-alpine": "16.x", "7": "7.x"} {
+		if got := majorLine(tag); got != want {
+			t.Errorf("majorLine(%q) = %q, want %q", tag, got, want)
+		}
+	}
+}

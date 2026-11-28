@@ -46,5 +46,10 @@ COPY --from=build /out/versentry /usr/local/bin/versentry
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD ["/usr/local/bin/versentry", "health"]
 
+# Explicit stop signal: without one, Docker treats `docker kill --signal=<any>`
+# as "do not restart on the next exit". Use `versentry trigger` via docker exec
+# for checks — any docker kill still marks the container manually stopped.
+STOPSIGNAL SIGTERM
+
 ENTRYPOINT ["/usr/local/bin/versentry"]
 CMD ["run"]
