@@ -47,6 +47,16 @@ cosign verify blackraincoat/versentry:1.8.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+Without cosign installed, run it from its official image:
+
+```bash
+docker run --rm ghcr.io/sigstore/cosign/cosign:v2.4.1 verify blackraincoat/versentry:1.8.0 \
+  --certificate-identity-regexp '^https://github.com/BlackRaincoat/versentry/\.github/workflows/release\.yml@refs/tags/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Success prints `The code-signing certificate was verified using trusted certificate authority certificates` and a JSON whose `Subject` ends in `release.yml@refs/tags/<version>`.
+
 The same works for `ghcr.io/blackraincoat/versentry:1.8.0`. Read the SBOM (packages in the image) and the provenance (how it was built):
 
 ```bash

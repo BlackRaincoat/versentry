@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-13
+
+### Changed
+
+- Docs: verify the image signature without installing cosign, via its official container (`docker run --rm ghcr.io/sigstore/cosign/cosign:v2.4.1 verify …`).
+
+### Security
+
+- Update `golang.org/x/net` to v0.64.0 and build images with Go 1.27.5 for [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052) (excessive CPU in `httputil.ReverseProxy` with many trailers). Versentry does not run a reverse proxy; govulncheck reached the HTTP/2 client code the fix touches.
+
 ## [1.8.0] - 2026-11-29
 
 ### Added
@@ -238,6 +248,7 @@ First public release.
 - Multi-arch Docker image (amd64, arm64)
 - `VERSENTRY_*` environment variable overrides for secrets and paths
 
+[1.8.1]: https://github.com/BlackRaincoat/versentry/releases/tag/1.8.1
 [1.8.0]: https://github.com/BlackRaincoat/versentry/releases/tag/1.8.0
 [1.7.0]: https://github.com/BlackRaincoat/versentry/releases/tag/1.7.0
 [1.6.1]: https://github.com/BlackRaincoat/versentry/releases/tag/1.6.1
