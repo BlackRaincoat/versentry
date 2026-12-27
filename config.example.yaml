@@ -43,6 +43,7 @@ notifiers:
       parse_mode: HTML
 # Env: VERSENTRY_TELEGRAM_TOKEN, VERSENTRY_TELEGRAM_CHAT_ID, VERSENTRY_TELEGRAM_PROXY
 # Optional telegram fields:
+#      message_thread_id: 42   # topic in a group with topics
 #      mode: digest
 #      proxy: "socks5://user:pass@host:1080"
 #      item_template: |
@@ -136,10 +137,10 @@ notifiers:
 #      VERSENTRY_APPRISE_USERNAME, VERSENTRY_APPRISE_PASSWORD, VERSENTRY_APPRISE_PROXY
 
 # --- Rules (optional) ---
-# Image axis: per-repo include / exclude tag filters, track: digest, min_age, ignore_rebuilds.
+# Image axis: per-repo include / exclude tag filters, track: digest, min_age, ignore_rebuilds, version_from.
 # A rule is the base for every container of that image; a container's own
 # versentry.include / versentry.exclude / versentry.track / versentry.min_age /
-# versentry.ignore_rebuilds labels override it field by field
+# versentry.ignore_rebuilds / versentry.version_from labels override it field by field
 # (exclusion is the exception: see exclude_containers). See docs/rules.md.
 #
 # rules:
@@ -155,6 +156,8 @@ notifiers:
 #     min_age: 7d        # per-image override of the global min_age (0 = off)
 #   - image: "example/nightly"
 #     ignore_rebuilds: true   # digest updates only when the OCI version changes
+#   - image: "mongo"
+#     version_from: env:MONGO_VERSION   # version for digest updates (no usable OCI label)
 # floating tag rebuilds (e.g. 9-alpine), not semver "newer"
 
 # --- Exclude containers (optional) ---

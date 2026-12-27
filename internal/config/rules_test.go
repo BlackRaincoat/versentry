@@ -97,7 +97,7 @@ func TestValidateRulesEmptyIncludeWithoutTrackFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected include required error")
 	}
-	if !strings.Contains(err.Error(), "include, exclude, track: digest, min_age, or ignore_rebuilds is required") {
+	if !strings.Contains(err.Error(), "include, exclude, track: digest, min_age, ignore_rebuilds, or version_from is required") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

@@ -9,7 +9,7 @@ Back to [README](../README.md) · [Configuration overview](configuration.md)
 ## Two sources (priority)
 
 1. **Config** `rules:` — the base for an image (repo path as in compose: `postgres`, `chatwoot/chatwoot`, `gethomepage/homepage` for GHCR)
-2. **Container labels** `versentry.include` / `versentry.exclude` / `versentry.track` / `versentry.min_age` / `versentry.ignore_rebuilds` — override the config rule for that container only
+2. **Container labels** `versentry.include` / `versentry.exclude` / `versentry.track` / `versentry.min_age` / `versentry.ignore_rebuilds` / `versentry.version_from` — override the config rule for that container only
 3. Neither → default detection (semver if the tag parses; otherwise digest)
 
 **Config is the base, labels override per container, field by field.** A config rule applies to every container of that image. A container's own labels override only the fields they set and inherit the rest:
@@ -21,6 +21,7 @@ Back to [README](../README.md) · [Configuration overview](configuration.md)
 | `track` | `track: digest` | `versentry.track=digest`, or `versentry.track=auto` to undo a config `track: digest` (default detection: semver → numeric → digest) |
 | `min_age` | `min_age:` | `versentry.min_age` (`3d`, `36h`, `0` = off) |
 | `ignore_rebuilds` | `ignore_rebuilds: true` / `false` | `versentry.ignore_rebuilds` (`true` / `false`) — see [Ignore rebuilds](configuration.md#ignore-rebuilds-ignore_rebuilds) |
+| `version_from` | `version_from: env:NAME` / `label:KEY` | `versentry.version_from` — see [Version source](configuration.md#version-source-version_from) |
 
 Example: config `postgres` → `include: "^17\\."`, `min_age: 3d`; one container labeled `versentry.include=^16\.` follows the 16 line and still waits 3 days. Other `postgres` containers keep `^17\.`.
 
@@ -30,7 +31,7 @@ When labels change a config rule, Versentry logs a one-time **INFO** `container 
 
 **Switching detection with a label** (`track` digest ↔ auto) changes what Versentry remembers for that container, so it may notify about it once — same as changing the config rule.
 
-Invalid regex / unknown `track` in config → fail at startup. Invalid label values → WARN and ignore that label field; the config rule's value for that field (if any) still applies, and the pass continues.
+Invalid regex / unknown `track` / malformed `version_from` in config → fail at startup. Invalid label values → WARN and ignore that label field; the config rule's value for that field (if any) still applies, and the pass continues.
 
 **Selection is the one place where config is not overridden by a label:** `exclude_containers` beats `versentry.watch=true`. Exclusion wins from either source (`versentry.watch=false` also beats `watch_containers`) — see [Container scope](configuration.md#container-scope-opt-out).
 

@@ -173,6 +173,16 @@ func (r *Registry) imageInfoOnce(ctx context.Context, repo, tag string) (registr
 	if err != nil {
 		return registry.ImageInfo{}, err
 	}
+	// Already fetched with the image: no extra request.
+	manifest, err := img.Manifest()
+	if err != nil {
+		return registry.ImageInfo{}, err
+	}
+	imageVersion := cfg.Config.Labels[ociVersionLabel]
+	untrusted := versionContradicted(imageVersion, manifest.Annotations[ociVersionLabel])
+	if untrusted {
+		imageVersion = ""
+	}
 	diffIDs := make([]string, 0, len(cfg.RootFS.DiffIDs))
 	for _, h := range cfg.RootFS.DiffIDs {
 		diffIDs = append(diffIDs, h.String())
@@ -180,14 +190,39 @@ func (r *Registry) imageInfoOnce(ctx context.Context, repo, tag string) (registr
 	return registry.ImageInfo{
 		Digest:  strings.TrimPrefix(desc.Digest.String(), "sha256:"),
 		Created: cfg.Created.Time,
-		Version: cfg.Config.Labels[ociVersionLabel],
+		Version: imageVersion,
 		Index:   desc.MediaType.IsIndex(),
 		DiffIDs: diffIDs,
+
+		VersionUntrusted: untrusted,
+
+		Env:    cfg.Config.Env,
+		Labels: cfg.Config.Labels,
 	}, nil
 }
 
 // ociVersionLabel is the OCI annotation/label carrying the packaged software version.
 const ociVersionLabel = "org.opencontainers.image.version"
+
+// versionContradicted reports whether the manifest annotation names another
+// version than the config label. FROM copies labels of the base image but not
+// its annotations, so on a conflict the label is the inherited one. A "v"
+// prefix and a flavor suffix on either side are not a conflict ("v2.11.9" vs
+// "2.11.9-alpine"); a shorter version is ("9.0" would hide 9.0.8 → 9.0.9).
+// An annotation that is not a version (a tag such as "latest") proves nothing.
+func versionContradicted(label, annotation string) bool {
+	label, annotation = strings.TrimPrefix(label, "v"), strings.TrimPrefix(annotation, "v")
+	if label == "" || annotation == "" || annotation[0] < '0' || annotation[0] > '9' {
+		return false
+	}
+	return label != annotation && !hasFlavorSuffix(label, annotation) && !hasFlavorSuffix(annotation, label)
+}
+
+// hasFlavorSuffix reports whether s is version plus a suffix: "1.2.3-alpine".
+func hasFlavorSuffix(s, version string) bool {
+	rest, ok := strings.CutPrefix(s, version)
+	return ok && rest != "" && strings.ContainsRune("-+_", rune(rest[0]))
+}
 
 // pickPlatformChild prefers os/arch, else the first image manifest with a real
 // platform. Attestation manifests (platform unknown/unknown) are never chosen.

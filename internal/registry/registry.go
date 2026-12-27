@@ -28,14 +28,23 @@ type ImageInfo struct {
 	Digest string
 	// Created is the config blob "created"; zero when the image has none.
 	Created time.Time
-	// Version is the org.opencontainers.image.version label; empty when unset.
+	// Version is the org.opencontainers.image.version label; empty when unset
+	// or when VersionUntrusted.
 	Version string
+	// VersionUntrusted: the manifest's version annotation contradicts the label,
+	// so the label is not this software's version — usually inherited from the
+	// base image (mongo carries Ubuntu's "26.04"). The running image's label
+	// must not be used either.
+	VersionUntrusted bool
 	// Index: the tag is a multi-arch index; Created/Version/DiffIDs then come
 	// from the child for this process's platform (versentry runs on the host).
 	Index bool
 	// DiffIDs is the config blob rootfs.diff_ids ("sha256:…"), the same values
 	// Docker reports as RootFS.Layers for a local image.
 	DiffIDs []string
+	// Env and Labels are the image config as published (version_from).
+	Env    []string
+	Labels map[string]string
 }
 
 // ImageInfoReader is optionally implemented by registries that can read an

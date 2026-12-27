@@ -164,13 +164,17 @@ func (p *Provider) LocalDigest(ctx context.Context, c model.Container, host, rep
 	return "", fmt.Errorf("no registry digest for %s/%s on container %s", host, repo, c.Name)
 }
 
-// LocalImage reports the ID and layer diff IDs of the image the container runs.
+// LocalImage reports the ID, layer diff IDs, env and labels of the image the container runs.
 func (p *Provider) LocalImage(ctx context.Context, c model.Container) (provider.LocalImage, error) {
 	img, err := p.containerImage(ctx, c)
 	if err != nil {
 		return provider.LocalImage{}, err
 	}
-	return provider.LocalImage{ID: img.ID, Layers: img.RootFS.Layers}, nil
+	local := provider.LocalImage{ID: img.ID, Layers: img.RootFS.Layers}
+	if img.Config != nil {
+		local.Env, local.Labels = img.Config.Env, img.Config.Labels
+	}
+	return local, nil
 }
 
 // containerImage inspects the image the container was created from (by ID, so

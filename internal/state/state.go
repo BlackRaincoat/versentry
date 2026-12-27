@@ -28,6 +28,10 @@ type EntryState struct {
 type fileData struct {
 	Version int                   `json:"version"`
 	Entries map[string]EntryState `json:"entries"`
+	// FirstSeen: min_age clocks for images without a build timestamp
+	// ("host/repo:tag" or "host/repo@<hex digest>" → first detection). Optional, so
+	// the file stays version 2; owned and pruned by the engine.
+	FirstSeen map[string]time.Time `json:"first_seen,omitempty"`
 }
 
 // Store persists last-notified targets per container+image in a JSON file.
@@ -256,6 +260,20 @@ func shortContainerID(id string) string {
 }
 
 // EntryCount returns the number of entries tracked in state.
+// FirstSeen returns a copy of the persisted min_age first-detection clocks.
+func (s *Store) FirstSeen() map[string]time.Time {
+	return copyTimes(s.data.FirstSeen)
+}
+
+// SetFirstSeen replaces the clocks saved by the next Save.
+func (s *Store) SetFirstSeen(m map[string]time.Time) {
+	if len(m) == 0 {
+		s.data.FirstSeen = nil
+		return
+	}
+	s.data.FirstSeen = copyTimes(m)
+}
+
 func (s *Store) EntryCount() int {
 	return len(s.data.Entries)
 }

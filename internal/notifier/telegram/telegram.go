@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"text/template"
 	"time"
@@ -35,6 +36,7 @@ func init() {
 type Notifier struct {
 	token        string
 	chatID       string
+	threadID     int64 // forum topic (message_thread_id); 0 = none
 	parseMode    string
 	apiURL       string
 	proxyURL     string
@@ -55,6 +57,11 @@ func New(cfg map[string]any) (notifier.Notifier, error) {
 		return nil, err
 	}
 	chatID, err := requireChatID(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	threadID, err := optionalThreadID(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +111,7 @@ func New(cfg map[string]any) (notifier.Notifier, error) {
 	return &Notifier{
 		token:        token,
 		chatID:       chatID,
+		threadID:     threadID,
 		parseMode:    parseMode,
 		apiURL:       apiURL,
 		proxyURL:     proxyURL,
@@ -138,8 +146,10 @@ func (n *Notifier) Notify(ctx context.Context, events []model.UpdateAvailable) e
 	}
 }
 
+// sendBatch sends events as one message, or several when the text exceeds
+// Telegram's limit (it rejects a longer one with 400, losing the whole batch).
 func (n *Notifier) sendBatch(ctx context.Context, events []model.UpdateAvailable) error {
-	text, err := n.renderDigest(events)
+	texts, err := n.renderMessages(events)
 	if err != nil {
 		slog.Error("telegram render failed",
 			"proxy", maskProxyURL(n.proxyURL),
@@ -147,18 +157,20 @@ func (n *Notifier) sendBatch(ctx context.Context, events []model.UpdateAvailable
 		)
 		return err
 	}
-	if strings.TrimSpace(text) == "" {
-		return nil
-	}
-
-	if err := n.sendMessageWithRetry(ctx, text); err != nil {
-		err = n.redactErr(err)
-		slog.Error("telegram notify failed",
-			"count", len(events),
-			"proxy", maskProxyURL(n.proxyURL),
-			"error", err,
-		)
-		return err
+	for i, text := range texts {
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		if err := n.sendMessageWithRetry(ctx, text); err != nil {
+			err = n.redactErr(err)
+			slog.Error("telegram notify failed",
+				"count", len(events),
+				"message", fmt.Sprintf("%d/%d", i+1, len(texts)),
+				"proxy", maskProxyURL(n.proxyURL),
+				"error", err,
+			)
+			return err
+		}
 	}
 	return nil
 }
@@ -195,6 +207,23 @@ func requireChatID(cfg map[string]any) (string, error) {
 	default:
 		return "", fmt.Errorf("telegram config: chat_id must be a string or number")
 	}
+}
+
+// optionalThreadID reads message_thread_id (number or numeric string); 0 = unset.
+func optionalThreadID(cfg map[string]any) (int64, error) {
+	v, ok := cfg["message_thread_id"]
+	if !ok || v == nil {
+		return 0, nil
+	}
+	s := strings.TrimSpace(fmt.Sprint(v))
+	if s == "" {
+		return 0, nil
+	}
+	id, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("telegram config: message_thread_id must be a positive number")
+	}
+	return id, nil
 }
 
 func optionalString(cfg map[string]any, key, fallback string) string {

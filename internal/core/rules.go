@@ -21,6 +21,7 @@ const (
 	labelMinAge  = "versentry.min_age"
 	// labelIgnoreRebuilds: true/false, overrides ignore_rebuilds for one container.
 	labelIgnoreRebuilds = "versentry.ignore_rebuilds"
+	labelVersionFrom    = "versentry.version_from"
 )
 
 // RuleTrackDigest forces digest detection for an image/container.
@@ -39,6 +40,8 @@ type Rule struct {
 	MinAge  *time.Duration // nil = global min_age; 0 = off for this image (config rules only)
 	// IgnoreRebuilds: nil = global ignore_rebuilds.
 	IgnoreRebuilds *bool
+	// VersionFrom: "env:NAME" / "label:KEY"; "" = OCI version label.
+	VersionFrom string
 	// Overridden lists config-rule fields replaced by container labels (ChainRuleResolver).
 	Overridden []string
 }
@@ -105,6 +108,7 @@ func NewConfigRuleResolver(rules []config.RuleConfig, log *slog.Logger) (*Config
 			Track:          track,
 			MinAge:         minAge,
 			IgnoreRebuilds: ignoreRebuilds,
+			VersionFrom:    rc.VersionFrom,
 		}
 	}
 	return &ConfigRuleResolver{byImage: byImage}, nil
@@ -148,8 +152,9 @@ func (r *LabelRuleResolver) RuleFor(q RuleQuery) *Rule {
 	track := resolveLabelTrack(r.log, q, q.Labels[labelTrack], q.Labels[labelMode])
 	minAge := resolveLabelMinAge(r.log, q, q.Labels[labelMinAge])
 	ignoreRebuilds := resolveLabelBool(r.log, q, labelIgnoreRebuilds)
+	versionFrom := resolveLabelVersionFrom(r.log, q)
 
-	if include == nil && exclude == nil && track == "" && minAge == nil && ignoreRebuilds == nil {
+	if include == nil && exclude == nil && track == "" && minAge == nil && ignoreRebuilds == nil && versionFrom == "" {
 		return nil
 	}
 	return &Rule{
@@ -159,7 +164,26 @@ func (r *LabelRuleResolver) RuleFor(q RuleQuery) *Rule {
 		Track:          track,
 		MinAge:         minAge,
 		IgnoreRebuilds: ignoreRebuilds,
+		VersionFrom:    versionFrom,
 	}
+}
+
+// resolveLabelVersionFrom reads versentry.version_from; invalid values log WARN
+// and are ignored.
+func resolveLabelVersionFrom(log *slog.Logger, q RuleQuery) string {
+	raw := strings.TrimSpace(q.Labels[labelVersionFrom])
+	if raw == "" {
+		return ""
+	}
+	if err := config.ValidateVersionFrom(raw); err != nil {
+		log.Warn("invalid "+labelVersionFrom+" label, ignoring",
+			"container", q.Container,
+			"image", q.Image,
+			"error", err,
+		)
+		return ""
+	}
+	return raw
 }
 
 // resolveLabelBool parses a true/false label; invalid values log WARN and are
@@ -275,7 +299,7 @@ func resolveLabelMinAge(log *slog.Logger, q RuleQuery, raw string) *time.Duratio
 
 // ChainRuleResolver merges rule sources field by field, in increasing priority:
 // a later source overrides each field it sets (include, exclude, track,
-// min_age, ignore_rebuilds) and
+// min_age, ignore_rebuilds, version_from) and
 // inherits the rest. Versentry wires config rules first, container labels last,
 // so a label is a per-container override of the central image rule.
 type ChainRuleResolver struct {
@@ -336,6 +360,12 @@ func (c *ChainRuleResolver) RuleFor(q RuleQuery) *Rule {
 				merged.Overridden = append(merged.Overridden, "ignore_rebuilds")
 			}
 			merged.IgnoreRebuilds = rule.IgnoreRebuilds
+		}
+		if rule.VersionFrom != "" {
+			if merged.VersionFrom != "" {
+				merged.Overridden = append(merged.Overridden, "version_from")
+			}
+			merged.VersionFrom = rule.VersionFrom
 		}
 	}
 	return merged

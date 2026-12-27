@@ -196,16 +196,16 @@ rules:
 
 | Path | Too young |
 |------|-----------|
-| Semver / numeric | Try the next older newer-than-current version (up to 5 lookups per container per pass). The newest one that is old enough is notified — `1.4.0 → 1.4.2` while `1.4.3` is 1 day old. If none qualifies: **pending**. |
+| Semver / numeric | Try the next older newer-than-current version (up to 5 lookups per container per check; versions already known to be too young are skipped without a lookup, so with frequent releases the next checks look further down). The newest one that is old enough is notified — `1.4.0 → 1.4.2` while `1.4.3` is 1 day old. If none qualifies: **pending**. |
 | Digest | The tag's current image is the only candidate: **pending** until it is old enough. |
 
-**Pending** means: no notification and **no state write** — the container is re-checked every pass and notified once the candidate is old enough. Logged at INFO as `update pending … reason="1.4.3 is 1d4h old, min_age 3d, eligible 2026-11-22 09:15"` — `eligible` is when the image reaches `min_age` (in the process time zone, like log timestamps); the notification goes out at the first check after that; `check complete` counts `pending=N`. Applies to `versentry check` too.
+**Pending** means: no notification and no notification state — the container is re-checked every pass and notified once the candidate is old enough. Logged at INFO as `update pending … reason="1.4.3 is 1d4h old, min_age 3d, eligible 2026-11-22 09:15"` — `eligible` is when the image reaches `min_age` (in the process time zone, like log timestamps); the notification goes out at the first check after that; `check complete` counts `pending=N`. Applies to `versentry check` too.
 
-**Unknown age** (no timestamp, `created` zeroed to 1970 by reproducible builds, or a bogus `created` more than a day in the future) is **not** delayed — min_age holds back only images the registry proves young (DEBUG `min_age: image has no build timestamp` / `… is in the future`). A `created` slightly ahead of your clock (up to a day of skew) counts as brand new.
+**Unknown age** (`created` zeroed to 1970 — distroless, some ko and nix images, other reproducible builds — or a bogus `created` more than a day in the future) is counted from the **first scheduled check that found the update**: the image waits `min_age` from that moment (reason `1.4.3 first seen 1d ago (no build timestamp), …`; DEBUG `min_age: image has no build timestamp, age counted from first detection` / `… is in the future, …`). The time is kept in the state file (`first_seen`), so a restart does not reset it; a rebuild of a digest-tracked tag (new digest) starts a new count. `versentry check` and `SIGUSR2` never start a count: until a scheduled check has seen the update, they show it without delay. A `created` slightly ahead of your clock (up to a day of skew) counts as brand new.
 
 **Registry errors** during the age lookup (timeout, 429, 5xx) skip the container for this pass, like any other registry failure.
 
-**Cost:** each lookup is one manifest `GET` (index + platform manifest), which Docker Hub counts as **one pull** against the same per-IP limit as your `docker pull`, plus a config blob (not counted). Only containers with an update pay it.
+**Cost:** each lookup is one manifest `GET` (index + platform manifest), which Docker Hub counts as **one pull** against the same per-IP limit as your `docker pull`, plus a config blob (not counted). Only containers with an update pay it. Build times of too-young versions are remembered between checks (in memory), so a pending container does not repeat the same lookups; a version is always looked up again before it is notified. A one-shot `versentry check` starts without that memory: with more than 5 releases per `min_age` it can show **pending** where the running service already found an older version.
 
 **Frequently rebuilt tags:** a digest-tracked tag rebuilt more often than `min_age` (nightly `latest`) never gets old enough, so it would stay pending forever. Set `min_age: 0` on that image's rule.
 
@@ -226,10 +226,43 @@ rules:
 - **Same version** (`2.3.1` → `2.3.1`): not reported. DEBUG `container checked … reason="digest changed, same version (ignore_rebuilds)"`.
 - **New version** (`2.3.1` → `2.4.0`): reported as usual.
 - **No label** on either image: reported as before — without versions there is nothing to compare.
+- **Label inherited from the base image:** reported. Docker copies labels of the `FROM` image, so an image whose author sets no version of its own carries the base's — `mongo` and `rabbitmq` are labeled `26.04`, the version of Ubuntu, on every release. When the image manifest has a version annotation that contradicts the label (`9.0.9-resolute` for `mongo`), the label is not used. An image with an inherited label and **no** such annotation cannot be recognized: its new releases look like rebuilds until the base version changes. If a tracked image shows a version that is not its own, name the right source with [`version_from`](#version-source-version_from) or set `ignore_rebuilds: false` for it.
 
 Only digest tracking is affected; tag updates (`1.2.3 → 1.2.4`) always compare versions. `rules[].ignore_rebuilds` overrides the global value for an image, and the label `versentry.ignore_rebuilds` (`true` / `false`) overrides both for one container — see [Rules](rules.md#two-sources-priority).
 
-**Cost:** reading the new image's version is one manifest `GET` (a Docker Hub pull) when the tag moved, at most 5 per check. The result is remembered while the tag points to that image, so it is not repeated every check, and the notification reuses it. With [`min_age`](#minimum-image-age-min_age) the same lookup serves both. If the lookup fails, the change is reported.
+### Version source (`version_from`)
+
+Many images have no usable version label but keep the version in an environment variable set by their Dockerfile. Name it, and digest updates show versions and work with `ignore_rebuilds`:
+
+```yaml
+rules:
+  - image: "mongo"
+    version_from: env:MONGO_VERSION
+  - image: "nginx"
+    version_from: env:NGINX_VERSION
+  - image: "example/app"
+    version_from: label:com.example.release   # a non-standard label
+```
+
+| Image | Variable |
+|-------|----------|
+| `nginx` | `NGINX_VERSION` |
+| `postgres` | `PG_VERSION` (with the Debian package revision: `19.0-2.pgdg13+1`, so a new package of the same release counts as a new version) |
+| `redis` / `valkey/valkey` | `REDIS_VERSION` / `VALKEY_VERSION` |
+| `mongo` / `rabbitmq` | `MONGO_VERSION` / `RABBITMQ_VERSION` |
+| `nextcloud` | `NEXTCLOUD_VERSION` |
+
+To see what an image offers: `docker image inspect mongo:latest --format '{{json .Config.Env}}'`. Versentry does not guess: images also carry versions of their tools (`GOSU_VERSION`, `NODE_VERSION`).
+
+- Only digest tracking uses it; for tags such as `postgres:17.5` the version is the tag.
+- It replaces the standard label for that image. When the variable is missing or is not a plain version string, the version is unknown: the update is reported, with a one-time WARN `version_from: no usable version in the running image`.
+- The value is read from the image, not from the container, so a variable changed in Compose has no effect.
+- The label `versentry.version_from` overrides the rule for one container (`label:org.opencontainers.image.version` returns to the standard label).
+- No extra registry requests.
+
+### Cost of version lookups
+
+Reading the new image's version is one manifest `GET` (a Docker Hub pull) when the tag moved, at most 5 per check. The result is remembered while the tag points to that image, so it is not repeated every check, and the notification reuses it. With [`min_age`](#minimum-image-age-min_age) the same lookup serves both. If the lookup fails, the change is reported.
 
 ## Addressing axes (image vs container)
 

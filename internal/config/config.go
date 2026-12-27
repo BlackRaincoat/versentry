@@ -61,6 +61,9 @@ type RuleConfig struct {
 	MinAge *Duration `yaml:"min_age"`
 	// IgnoreRebuilds overrides the global ignore_rebuilds for this image; nil = inherit.
 	IgnoreRebuilds *bool `yaml:"ignore_rebuilds"`
+	// VersionFrom names where the image keeps its version when not in the OCI
+	// version label: "env:NAME" or "label:KEY" (digest updates only).
+	VersionFrom string `yaml:"version_from"`
 }
 
 // Config is the top-level Versentry configuration loaded from YAML.
@@ -302,6 +305,17 @@ func ResolveStatePath(configPath, stateFile string) string {
 	return filepath.Join(dir, "state.json")
 }
 
+// versionFromPattern: env:NAME or label:KEY.
+var versionFromPattern = regexp.MustCompile(`^(env:[A-Za-z_][A-Za-z0-9_]*|label:[^\s=]+)$`)
+
+// ValidateVersionFrom checks a version_from value ("env:NAME" or "label:KEY").
+func ValidateVersionFrom(s string) error {
+	if !versionFromPattern.MatchString(s) {
+		return fmt.Errorf("invalid version_from %q, want env:NAME or label:KEY", s)
+	}
+	return nil
+}
+
 func validateRules(rules []RuleConfig) error {
 	seen := make(map[string]int, len(rules))
 	for i, rule := range rules {
@@ -317,8 +331,13 @@ func validateRules(rules []RuleConfig) error {
 		if effective != "" && effective != "digest" {
 			return fmt.Errorf("rules[%d]: unknown track %q, only \"digest\" supported", i, effective)
 		}
-		if rule.Include == "" && rule.Exclude == "" && effective != "digest" && rule.MinAge == nil && rule.IgnoreRebuilds == nil {
-			return fmt.Errorf("rules[%d]: include, exclude, track: digest, min_age, or ignore_rebuilds is required", i)
+		if rule.Include == "" && rule.Exclude == "" && effective != "digest" && rule.MinAge == nil && rule.IgnoreRebuilds == nil && rule.VersionFrom == "" {
+			return fmt.Errorf("rules[%d]: include, exclude, track: digest, min_age, ignore_rebuilds, or version_from is required", i)
+		}
+		if rule.VersionFrom != "" {
+			if err := ValidateVersionFrom(rule.VersionFrom); err != nil {
+				return fmt.Errorf("rules[%d]: %w", i, err)
+			}
 		}
 		if rule.Exclude != "" {
 			if _, err := regexp.Compile(rule.Exclude); err != nil {

@@ -456,6 +456,22 @@ func TestLocalDigestErrors(t *testing.T) {
 	}
 }
 
+func TestLocalImageEnvComesFromTheImage(t *testing.T) {
+	d := &fakeDaemon{
+		containerByID: map[string]map[string]any{"c1": {"Id": "c1", "Image": "sha256:img",
+			"Config": map[string]any{"Env": []string{"MONGO_VERSION=overridden"}}}},
+		images: map[string]map[string]any{"sha256:img": {"Id": "sha256:img", "Config": map[string]any{
+			"Env": []string{"MONGO_VERSION=9.0.8"}, "Labels": map[string]string{"a": "b"}}}},
+	}
+	got, err := newTestProvider(t, d).LocalImage(context.Background(), model.Container{ID: "c1", Name: "db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Env) != 1 || got.Env[0] != "MONGO_VERSION=9.0.8" || got.Labels["a"] != "b" {
+		t.Fatalf("local image = %+v, want the image's own env and labels", got)
+	}
+}
+
 func TestLocalImageReportsIDAndLayers(t *testing.T) {
 	d := digestDaemon([]string{"acme/app@" + digestA})
 	d.images["sha256:img"]["RootFS"] = map[string]any{"Type": "layers", "Layers": []string{digestA, digestB}}

@@ -331,6 +331,7 @@ func (a *App) notifierIDs() []string {
 // and leave state alone.
 func (a *App) runPass(ctx context.Context, store *state.Store, mode passMode) error {
 	a.lastFailedNotifiers = 0
+	a.engine.setRecordFirstSeen(mode.updateState)
 	updates, activeKeys, canPrune, err := a.engine.RunOnce(ctx)
 	if err != nil {
 		return err
@@ -345,6 +346,7 @@ func (a *App) runPass(ctx context.Context, store *state.Store, mode passMode) er
 			if store == nil {
 				return fmt.Errorf("updateState requested without state store")
 			}
+			store.SetFirstSeen(a.engine.FirstSeen())
 			if err := store.Finish(activeKeys, canPrune); err != nil {
 				return fmt.Errorf("save state: %w", err)
 			}
@@ -390,6 +392,7 @@ func (a *App) runPass(ctx context.Context, store *state.Store, mode passMode) er
 	}
 
 	if mode.updateState {
+		store.SetFirstSeen(a.engine.FirstSeen())
 		if err := store.Finish(activeKeys, canPrune); err != nil {
 			return fmt.Errorf("save state: %w", err)
 		}
@@ -441,6 +444,7 @@ func (a *App) Run(ctx context.Context, cfg *config.Config, configPath, statePath
 	store := state.Load(statePath, a.log)
 	store.SetRemindAfter(cfg.RemindAfter.Duration)
 	a.log.Info("notification state loaded", "path", statePath, "entries", store.EntryCount())
+	a.engine.SetFirstSeen(store.FirstSeen())
 	if cfg.RemindAfter.Duration > 0 {
 		a.log.Info("remind_after enabled", "remind_after", formatAge(cfg.RemindAfter.Duration))
 	}

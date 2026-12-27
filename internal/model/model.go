@@ -28,6 +28,9 @@ type UpdateAvailable struct {
 	LocalDigest  string
 	RemoteDigest string
 	CheckedAt    time.Time
+	// VersionFrom is the rule's version_from ("" = OCI version label); set on
+	// digest updates for DescribeUpdates, not shown in notifications.
+	VersionFrom string
 	// CurrentVersion / LatestVersion: org.opencontainers.image.version of the
 	// running and the new image, for digest updates (a moved floating tag).
 	// Empty when the image carries no such label or it was not looked up.

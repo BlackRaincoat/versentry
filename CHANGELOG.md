@@ -6,6 +6,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-28
+
+### Added
+
+- `version_from` (`rules[]` and the label `versentry.version_from`): where an image without a usable version label keeps its version, `env:NAME` or `label:KEY` (e.g. `env:MONGO_VERSION`, `env:NGINX_VERSION`). Digest updates of such images then show versions instead of digests, and `ignore_rebuilds` can tell a rebuild from a release. No extra registry requests.
+- `message_thread_id` for the Telegram notifier: send to a topic of a group with topics.
+
+### Changed
+
+- `min_age` now also delays images without a build timestamp. Some reproducible builds (distroless, some ko and nix images) set `created` to 1970 (or a bogus future date), and such images used to be notified at once. Their age is now counted from the first scheduled check that found the update, kept in the state file (`first_seen`, the file stays version 2) so a restart does not reset it. After upgrading, updates of such images that were not notified yet wait `min_age` once; already notified ones are not re-sent. `versentry check` and `SIGUSR2` never start the count.
+
+### Fixed
+
+- Telegram: a digest over Telegram's 4096-character limit (roughly 35–50 updates with the default templates) was sent as one message, which Telegram rejects, so none of the updates arrived and every next check failed the same way. Long digests are now split between updates into several messages.
+- ntfy: the same for digests over ntfy's 4096-byte message limit. Such a digest arrived as a file attachment. Servers without attachments (and any server when the request was over 8 KB) rejected it, so none of the updates arrived.
+- `min_age`: an image releasing more than 5 versions within `min_age` (e.g. daily releases with `min_age: 7d`) could stay `pending` forever, because every check looked only at the same 5 newest versions. Versions known to be too young are now remembered between checks, so the next checks reach the older ones. This also stops repeating the same Docker Hub pulls for pending containers.
+- `ignore_rebuilds`: a new release could be silently skipped as a rebuild when the image inherits its version label from the base image (`mongo:latest` and `rabbitmq:latest` carry Ubuntu's `26.04` on every release). A version label contradicted by the image manifest's own version annotation is no longer used, neither for `ignore_rebuilds` nor in the notification text.
+
 ## [1.8.1] - 2026-12-13
 
 ### Changed
@@ -248,6 +266,7 @@ First public release.
 - Multi-arch Docker image (amd64, arm64)
 - `VERSENTRY_*` environment variable overrides for secrets and paths
 
+[1.9.0]: https://github.com/BlackRaincoat/versentry/releases/tag/1.9.0
 [1.8.1]: https://github.com/BlackRaincoat/versentry/releases/tag/1.8.1
 [1.8.0]: https://github.com/BlackRaincoat/versentry/releases/tag/1.8.0
 [1.7.0]: https://github.com/BlackRaincoat/versentry/releases/tag/1.7.0

@@ -66,6 +66,12 @@ type Engine struct {
 	movedFacts        map[string]registry.ImageInfo // host/repo@digest of moved tags → registry facts; kept across passes
 	movedSeen         map[string]struct{}           // movedFacts keys used in the current pass (prune)
 	movedLookups      int                           // moved-tag registry lookups in the current pass
+	firstSeen         map[string]time.Time          // min_age clock for images without a build timestamp (firstseen.go); persisted in state
+	firstSeenUsed     map[string]struct{}           // firstSeen keys used in the current pass (prune)
+	youngCreated      map[string]time.Time          // host/repo:tag → created of candidates min_age found too young; kept across passes
+	youngUsed         map[string]struct{}           // youngCreated keys used in the current pass (prune)
+	unfinishedRepos   map[string]struct{}           // host/repo whose min_age walk hit the cap or an error this pass (keeps clocks)
+	recordFirstSeen   bool                          // current pass may start firstSeen clocks (writes state)
 }
 
 // NewEngine wires the core check loop.
@@ -93,6 +99,11 @@ func NewEngine(
 		now:               time.Now,
 		movedFacts:        make(map[string]registry.ImageInfo),
 		movedSeen:         make(map[string]struct{}),
+		firstSeen:         make(map[string]time.Time),
+		firstSeenUsed:     make(map[string]struct{}),
+		youngCreated:      make(map[string]time.Time),
+		youngUsed:         make(map[string]struct{}),
+		unfinishedRepos:   make(map[string]struct{}),
 	}
 }
 
@@ -180,6 +191,10 @@ func (e *Engine) RunOnce(ctx context.Context) ([]model.UpdateAvailable, []string
 	pass := registrypass.New(e.log)
 	e.lastPass, e.describeLookups = pass, 0
 	e.movedSeen, e.movedLookups = make(map[string]struct{}), 0
+	e.firstSeenUsed = make(map[string]struct{})
+	e.youngUsed = make(map[string]struct{})
+	e.unfinishedRepos = make(map[string]struct{})
+	skippedRepos := e.unfinishedRepos
 
 	var checked, upToDate, updates, skipped, pending int
 	found := make([]model.UpdateAvailable, 0)
@@ -210,6 +225,11 @@ func (e *Engine) RunOnce(ctx context.Context) ([]model.UpdateAvailable, []string
 		}
 
 		checked++
+		if result.Status == statusSkipped {
+			if p, err := imageref.Parse(c.ImageRef); err == nil && p.Repo != "" {
+				skippedRepos[p.Host+"/"+p.Repo] = struct{}{}
+			}
+		}
 		switch result.Status {
 		case statusUpToDate:
 			upToDate++
@@ -228,6 +248,10 @@ func (e *Engine) RunOnce(ctx context.Context) ([]model.UpdateAvailable, []string
 	}
 
 	e.pruneMovedFacts()
+	e.pruneYoungCreated(skippedRepos)
+	if e.recordFirstSeen && canPrune {
+		e.pruneFirstSeen(skippedRepos)
+	}
 	e.lastStats = PassStats{
 		Checked: checked, UpToDate: upToDate, Updates: updates,
 		Pending: pending, Skipped: skipped, Excluded: excluded,
@@ -279,7 +303,7 @@ func (e *Engine) checkContainer(ctx context.Context, c model.Container, pass *re
 	e.logTrackingDiagnostics(c.Name, parsed.Repo, parsed.Tag, mode, digestCause, rule)
 	minAge := e.effectiveMinAge(rule)
 	if mode == imageweb.ModeDigest {
-		return e.checkDigest(ctx, c, parsed, reg, pass, minAge, e.effectiveIgnoreRebuilds(rule))
+		return e.checkDigest(ctx, c, parsed, reg, pass, minAge, e.effectiveIgnoreRebuilds(rule), ruleVersionFrom(rule))
 	}
 
 	listCtx, cancel := context.WithTimeout(ctx, e.timeouts.Registry.Duration)
@@ -460,6 +484,7 @@ func (e *Engine) checkDigest(
 	pass *registrypass.Pass,
 	minAge time.Duration,
 	ignoreRebuilds bool,
+	versionFrom string,
 ) (containerResult, error) {
 	base := containerResult{Container: c, ImageRef: c.ImageRef, CurrentTag: parsed.Tag}
 
@@ -491,7 +516,7 @@ func (e *Engine) checkDigest(
 		}, nil
 	}
 
-	reason, err := e.unchangedReason(ctx, c, parsed, reg, pass, remoteDigest, ignoreRebuilds)
+	reason, err := e.unchangedReason(ctx, c, parsed, reg, pass, remoteDigest, ignoreRebuilds, versionFrom)
 	if err != nil {
 		return containerResult{}, err
 	}
@@ -510,12 +535,13 @@ func (e *Engine) checkDigest(
 	if minAge > 0 {
 		// The tag moved; its current image must itself be old enough (no older
 		// candidate exists for a digest: the previous image is no longer the tag).
-		age, known, err := e.candidateAge(ctx, pass, reg, parsed, parsed.Tag)
+		age, known, fromDetection, err := e.candidateAge(ctx, pass, reg, parsed, parsed.Tag,
+			movedKey(parsed.Host, parsed.Repo, remoteDigest))
 		if err != nil {
 			return e.mapRegistryRequestError(ctx, base, "image age", parsed.Repo+":"+parsed.Tag, err)
 		}
 		if known && age < minAge {
-			r := e.pendingResult(c, parsed.Tag, &pendingCandidate{tag: parsed.Tag, age: age}, minAge)
+			r := e.pendingResult(c, parsed.Tag, &pendingCandidate{tag: parsed.Tag, age: age, fromDetection: fromDetection}, minAge)
 			r.LocalDigest, r.RemoteDigest = localDigest, remoteDigest
 			return r, nil
 		}
@@ -529,6 +555,7 @@ func (e *Engine) checkDigest(
 		LocalDigest:  localDigest,
 		RemoteDigest: remoteDigest,
 		CheckedAt:    time.Now().UTC(),
+		VersionFrom:  versionFrom,
 	}
 
 	return containerResult{

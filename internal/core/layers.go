@@ -7,7 +7,6 @@ import (
 	"github.com/BlackRaincoat/versentry/internal/core/registrypass"
 	"github.com/BlackRaincoat/versentry/internal/imageref"
 	"github.com/BlackRaincoat/versentry/internal/model"
-	"github.com/BlackRaincoat/versentry/internal/provider"
 	"github.com/BlackRaincoat/versentry/internal/registry"
 )
 
@@ -34,7 +33,9 @@ const (
 //     always an update (its config changed). Config-only changes on identical
 //     layers read as unchanged — accepted, as in dockcheck;
 //   - same version: ignoreRebuilds and the new image carries the same
-//     org.opencontainers.image.version as the running one.
+//     org.opencontainers.image.version as the running one. A label the registry
+//     manifest contradicts (inherited from the base image) is no version. With
+//     version_from both versions come from that env variable or label instead.
 //
 // Fails open: missing data, a lookup error, or the per-pass cap returns "" and
 // the change is reported as an update. Only a cancelled parent ctx errors.
@@ -46,19 +47,13 @@ func (e *Engine) unchangedReason(
 	pass *registrypass.Pass,
 	remoteDigest string,
 	ignoreRebuilds bool,
+	versionFrom string,
 ) (string, error) {
-	var localLayers []string
-	if reader, ok := e.provider.(provider.LocalImageReader); ok {
-		localCtx, cancel := context.WithTimeout(ctx, e.timeouts.Provider.Duration)
-		local, err := reader.LocalImage(localCtx, c)
-		cancel()
-		if err == nil {
-			localLayers = local.Layers
-		}
-	}
+	local, _ := e.localImage(ctx, c)
+	localLayers := local.Layers
 	localVersion := ""
 	if ignoreRebuilds {
-		localVersion = cleanVersion(c.Labels[ociVersionLabel])
+		localVersion = e.runningVersion(ctx, c, versionFrom)
 	}
 	if len(localLayers) == 0 && localVersion == "" {
 		return "", nil // nothing to compare: no lookup
@@ -71,7 +66,7 @@ func (e *Engine) unchangedReason(
 	if info.Index && len(localLayers) > 0 && slices.Equal(localLayers, info.DiffIDs) {
 		return sameLayersReason, nil
 	}
-	if localVersion != "" && cleanVersion(info.Version) == localVersion {
+	if localVersion != "" && publishedVersion(info, versionFrom) == localVersion {
 		return sameVersionReason, nil
 	}
 	return "", nil

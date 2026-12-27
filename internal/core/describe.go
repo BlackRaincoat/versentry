@@ -51,7 +51,7 @@ func (e *Engine) DescribeUpdates(ctx context.Context, updates []model.UpdateAvai
 			continue
 		}
 
-		u.CurrentVersion = cleanVersion(u.Container.Labels[ociVersionLabel])
+		u.CurrentVersion = e.runningVersion(ctx, u.Container, u.VersionFrom)
 		info, ok := pass.CachedImageInfo(u.Host, u.Repo, u.CurrentTag)
 		if !ok {
 			info, ok = e.movedFacts[movedKey(u.Host, u.Repo, u.RemoteDigest)]
@@ -69,7 +69,10 @@ func (e *Engine) DescribeUpdates(ctx context.Context, updates []model.UpdateAvai
 				"image", u.Repo, "tag", u.CurrentTag)
 			continue
 		}
-		u.LatestVersion = cleanVersion(info.Version)
+		if u.VersionFrom == "" && info.VersionUntrusted {
+			u.CurrentVersion = "" // same image, same inherited label
+		}
+		u.LatestVersion = publishedVersion(info, u.VersionFrom)
 		u.LatestCreated = e.usableCreated(info.Created)
 		u.Bump = versionBump(u.CurrentVersion, u.LatestVersion)
 	}

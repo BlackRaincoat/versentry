@@ -213,3 +213,44 @@ func TestImageInfoNotFound(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestVersionContradicted(t *testing.T) {
+	cases := []struct {
+		label, annotation string
+		want              bool
+	}{
+		{"26.04", "9.0.9-resolute", true}, // mongo: label inherited from ubuntu
+		{"26.04", "4.4.2", true},          // rabbitmq
+		{"9.0", "9.0.9", true},            // a shorter label would hide patches
+		{"9.0.9", "9.0.90", true},
+		{"13.1.2", "13.1.2-resolute", false}, // mariadb
+		{"v2.11.9", "2.11.9-alpine", false},  // caddy
+		{"v3.8.3", "v3.8.3", false},          // traefik
+		{"1.2.3-ls45", "1.2.3", false},
+		{"1.2.3", "", false},
+		{"", "1.2.3", false},
+		{"1.2.3", "latest", false},
+		{"1.2.3", "v", false},
+	}
+	for _, tc := range cases {
+		if got := versionContradicted(tc.label, tc.annotation); got != tc.want {
+			t.Errorf("versionContradicted(%q, %q) = %v, want %v", tc.label, tc.annotation, got, tc.want)
+		}
+	}
+}
+
+func TestImageInfoInheritedVersionLabel(t *testing.T) {
+	for annotation, want := range map[string]string{"9.0.9-resolute": "", "26.04-slim": "26.04"} {
+		cfg, man := versionedImageFixture("2026-12-20T10:00:00Z", "26.04")
+		man.body = []byte(strings.Replace(string(man.body), `"layers":[]`,
+			fmt.Sprintf(`"layers":[],"annotations":{"org.opencontainers.image.version":%q}`, annotation), 1))
+		srv := registryFixture(t, "org/app",
+			map[string]blob{"latest": man},
+			map[string]blob{sha(cfg.body): cfg})
+
+		got, err := testRegistry(t, strings.TrimPrefix(srv.URL, "http://")).ImageInfo(context.Background(), "org/app", "latest")
+		if err != nil || got.Version != want || got.VersionUntrusted != (want == "") {
+			t.Errorf("annotation %q: got %+v, %v; want version %q", annotation, got, err, want)
+		}
+	}
+}

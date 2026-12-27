@@ -27,6 +27,11 @@ const (
 	modeSimple      = "simple"
 	modeDigest      = "digest"
 
+	// Server defaults (message-size-limit): message text in bytes, and twice
+	// that for the whole JSON request.
+	maxMessageBytes = 4096
+	maxBodyBytes    = 2 * maxMessageBytes
+
 	// Default markdown templates. Use [url](url) — bare https is not clickable in
 	// ntfy web/Android (verified); same pattern as gotify.
 	defaultItemTemplate = `**{{.Container}}**: {{.Change}}{{if .URL}}
@@ -212,43 +217,61 @@ func (n *Notifier) Notify(ctx context.Context, events []model.UpdateAvailable) e
 	}
 }
 
+// sendBatch sends events as one message, or several when one would exceed the
+// server's limits (see fitsLimits).
 func (n *Notifier) sendBatch(ctx context.Context, events []model.UpdateAvailable, allowClick bool) error {
-	text, err := n.renderDigest(events)
+	parts, err := format.SplitDigest(events, n.renderDigest, n.fitsLimits)
 	if err != nil {
 		slog.Error("ntfy render failed", "host", n.host, "error", err)
 		return err
 	}
-	if strings.TrimSpace(text) == "" {
-		return nil
+	for i, part := range parts {
+		if strings.TrimSpace(part.Text) == "" {
+			continue
+		}
+		click := ""
+		if allowClick && len(part.Events) == 1 {
+			click = format.ItemFromEvent(n.instanceName, part.Events[0], false).URL
+		}
+		body, err := n.encode(part.Text, len(part.Events), click)
+		if err != nil {
+			return fmt.Errorf("ntfy encode: %w", err)
+		}
+		if err := n.postWithRetry(ctx, body); err != nil {
+			slog.Error("ntfy notify failed",
+				"host", n.host,
+				"count", len(events),
+				"message", fmt.Sprintf("%d/%d", i+1, len(parts)),
+				"error", err,
+			)
+			return err
+		}
 	}
+	return nil
+}
 
-	click := ""
-	if allowClick && len(events) == 1 {
-		click = format.ItemFromEvent(n.instanceName, events[0], false).URL
-	}
-
-	body, err := json.Marshal(publishPayload{
+func (n *Notifier) encode(text string, count int, click string) ([]byte, error) {
+	return json.Marshal(publishPayload{
 		Topic:    n.topic,
-		Title:    messageTitle(len(events)),
+		Title:    messageTitle(count),
 		Message:  text,
 		Priority: n.priority,
 		Tags:     n.tags,
 		Click:    click,
 		Markdown: true,
 	})
-	if err != nil {
-		return fmt.Errorf("ntfy encode: %w", err)
-	}
+}
 
-	if err := n.postWithRetry(ctx, body); err != nil {
-		slog.Error("ntfy notify failed",
-			"host", n.host,
-			"count", len(events),
-			"error", err,
-		)
-		return err
+// fitsLimits reports whether the server takes text as a plain message. Over
+// maxMessageBytes it becomes an attachment, or HTTP 400 where attachments are
+// off (the self-hosted default); over maxBodyBytes the request gets HTTP 413.
+// Strictly below: ntfy releases differ on whether the exact limit still fits.
+func (n *Notifier) fitsLimits(text string, count int) bool {
+	if len(text) >= maxMessageBytes {
+		return false
 	}
-	return nil
+	body, err := n.encode(text, count, "")
+	return err == nil && len(body) < maxBodyBytes
 }
 
 func compileTemplate(name, body string) (*template.Template, error) {

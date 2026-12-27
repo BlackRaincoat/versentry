@@ -24,11 +24,16 @@ type LocalImage struct {
 	ID string
 	// Layers is RootFS.Layers: the image's diff IDs ("sha256:…").
 	Layers []string
+	// Env and Labels are the image's own config, without what the container
+	// adds or overrides.
+	Env    []string
+	Labels map[string]string
 }
 
 // LocalImageReader is optionally implemented by providers that can report the
-// running image's layers. Used to tell a moved multi-arch index whose image for
-// this platform is unchanged (another architecture rebuilt) from a real update.
+// running image's layers and config. Used to tell a moved multi-arch index whose image for
+// this platform is unchanged (another architecture rebuilt) from a real update,
+// and to read the running version (version_from).
 type LocalImageReader interface {
 	LocalImage(ctx context.Context, container model.Container) (LocalImage, error)
 }

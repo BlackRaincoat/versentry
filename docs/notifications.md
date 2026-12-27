@@ -36,6 +36,7 @@ Bot API `sendMessage`. Optional `proxy` applies **only** to Telegram; registry t
 |-------|----------|---------|-------------|
 | `token` | yes | — | Bot token |
 | `chat_id` | yes | — | Chat or channel id (string or number) |
+| `message_thread_id` | no | — | Topic id in a group with topics; messages go to that topic. It is the last number of a topic link (`t.me/c/<chat>/<topic>`). Leave unset for the General topic |
 | `parse_mode` | no | `HTML` | Telegram parse mode |
 | `proxy` | no | — | `socks5://…` or `http://…` (password redacted in logs) |
 | `api_url` | no | `https://api.telegram.org` | Custom Bot API base |
@@ -49,6 +50,8 @@ Bot API `sendMessage`. Optional `proxy` applies **only** to Telegram; registry t
 Delivery retries transient failures automatically: network errors and HTTP `5xx` use exponential backoff (`retry_delay`, doubled each attempt, up to `retries` attempts). HTTP `429` waits for Telegram `retry_after` (capped at 60s; larger values fail fast). HTTP `400` / `401` / `403` / `404` are not retried (configuration errors). Each failed retry logs **WARN**; final failure logs **ERROR**.
 
 Link previews are disabled (`disable_web_page_preview=true`).
+
+**Message limit:** Telegram accepts up to 4096 characters. A longer digest is split between updates into several messages, each rendered with your templates and its own `Count`. A single update longer than the limit (custom template) is not cut and Telegram rejects it.
 
 Set credentials via env (`VERSENTRY_TELEGRAM_TOKEN`, `VERSENTRY_TELEGRAM_CHAT_ID`, `VERSENTRY_TELEGRAM_PROXY`) or YAML — see [Configuration — environment variables](configuration.md#environment-variables).
 
@@ -168,6 +171,8 @@ Set `url`, `topic`, optional `token`, and optional `proxy` via env (`VERSENTRY_N
 | `retry_delay` | no | `1s` | Initial backoff between retries |
 
 **Title / priority / tags / click / markdown:** owned by code and config — not the templates. Title is `Versentry` for one update, `Versentry: N updates` for a batch. Body is markdown (`"markdown": true`). **`click`** (URL opened when the notification is tapped) is set only in **`simple`** mode when that update has a non-empty notification URL — one update, one link. In **`digest`** mode `click` is omitted (several updates share one notification); keep links in the message text. Action buttons are not supported (notify-only; nothing useful to attach).
+
+**Message limit:** ntfy accepts up to 4096 **bytes** of text by default (non-Latin letters take 2 or more bytes each). A longer digest is split between updates into several messages, each with its own title and `Count`. A single update longer than the limit (custom template) is not cut: the server turns it into an attachment, or rejects it if attachments are off.
 
 **Templates (same shape as Gotify/Telegram):** `item_template` gets `ItemData`; `digest_template` gets `Instance`, `Count`, `Items`. Field values are escaped for markdown; markup in the template is kept. `{{.URL}}` is **not** escaped (so `[{{.URL}}]({{.URL}})` stays clickable in ntfy web and Android — bare `https://…` is not).
 
@@ -438,7 +443,7 @@ When both versions are semver, the update gets a `bump` (`major` / `minor` / `pa
 - **Current version** comes from the running image's labels — no registry request.
 - **New version and build time** come from the new image's config in the registry. With [`min_age`](configuration.md#minimum-image-age-min_age), [`ignore_rebuilds`](configuration.md#ignore-rebuilds-ignore_rebuilds), or the [multi-arch layer check](registries.md) this is the lookup already made, so it costs nothing. Otherwise it is one request (counted as a pull by Docker Hub), made only for updates actually being sent — not for ones suppressed by state — and at most 5 per check; beyond that, updates show digests.
 - Tag updates keep their tags; they get the build time only when `min_age` already looked it up.
-- Images without the label (most Docker Official Images: `postgres`, `nginx`, `redis`) show digests as before. Label values that are not a plain version string are ignored.
+- Images without the label (most Docker Official Images: `postgres`, `nginx`, `redis`) show digests as before, unless [`version_from`](configuration.md#version-source-version_from) names the variable that holds the version. Label values that are not a plain version string are ignored, and so is a label the image manifest contradicts (`mongo` inherits `26.04` from Ubuntu).
 
 Notification state is unchanged: the update is still the digest.
 

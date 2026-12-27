@@ -55,6 +55,9 @@ func (n *Notifier) sendMessageOnce(ctx context.Context, text string) httpretry.A
 
 	form := url.Values{}
 	form.Set("chat_id", n.chatID)
+	if n.threadID != 0 {
+		form.Set("message_thread_id", strconv.FormatInt(n.threadID, 10))
+	}
 	form.Set("text", text)
 	form.Set("parse_mode", n.parseMode)
 	form.Set("disable_web_page_preview", "true")

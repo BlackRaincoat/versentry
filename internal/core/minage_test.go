@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ var minAgeNow = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
 // agedRegistry adds ImageInfo (registry.ImageInfoReader) to modeTestRegistry.
 type agedRegistry struct {
+	untrustedVersion bool // ImageInfo.VersionUntrusted
 	modeTestRegistry
 	created      map[string]time.Time // tag → created; missing = zero (unknown)
 	versions     map[string]string    // tag → org.opencontainers.image.version
@@ -25,6 +27,7 @@ type agedRegistry struct {
 	createdCalls []string
 	index        bool     // ImageInfo.Index
 	diffIDs      []string // ImageInfo.DiffIDs
+	env          []string // ImageInfo.Env
 }
 
 func (r *agedRegistry) ImageInfo(ctx context.Context, repo, tag string) (registry.ImageInfo, error) {
@@ -33,11 +36,13 @@ func (r *agedRegistry) ImageInfo(ctx context.Context, repo, tag string) (registr
 		return registry.ImageInfo{}, r.createdErr
 	}
 	return registry.ImageInfo{
-		Digest:  strings.TrimPrefix(r.remoteDigest, "sha256:"),
-		Created: r.created[tag],
-		Version: r.versions[tag],
-		Index:   r.index,
-		DiffIDs: r.diffIDs,
+		VersionUntrusted: r.untrustedVersion,
+		Digest:           strings.TrimPrefix(r.remoteDigest, "sha256:"),
+		Created:          r.created[tag],
+		Version:          r.versions[tag],
+		Index:            r.index,
+		DiffIDs:          r.diffIDs,
+		Env:              r.env,
 	}, nil
 }
 
@@ -318,5 +323,73 @@ func TestMinAgeOnlyConfigRuleDoesNotShadowLabels(t *testing.T) {
 	rule = chain.RuleFor(RuleQuery{Host: imageref.DockerHubHost, Image: "valkey/valkey"})
 	if rule == nil || rule.MinAge == nil || rule.Include != nil || rule.Track != "" {
 		t.Fatalf("rule = %+v, want min_age-only rule", rule)
+	}
+}
+
+// More than minAgeProbes releases per min_age: each pass must get further down
+// the list instead of re-checking the same newest five forever.
+func TestMinAgeFrequentReleasesEventuallyQualify(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, unknownCreated := range []bool{false, true} {
+		reg := &agedRegistry{
+			modeTestRegistry: modeTestRegistry{host: imageref.DockerHubHost, listTags: []string{"1.0.0"}},
+			created:          map[string]time.Time{},
+		}
+		firstSeen := map[string]time.Time{}
+		for d := 1; d <= 30; d++ { // 1.0.30 is 0.1 days old, 1.0.23 is 7.1
+			tag := fmt.Sprintf("1.0.%d", d)
+			reg.listTags = append(reg.listTags, tag)
+			if unknownCreated {
+				reg.created[tag] = epoch
+				firstSeen["index.docker.io/org/app:"+tag] = daysAgo(30.1 - float64(d))
+			} else {
+				reg.created[tag] = daysAgo(30.1 - float64(d))
+			}
+		}
+		eng := newMinAgeEngine(t, reg, 7*day, nil, "")
+		eng.provider = &fleetProvider{containers: []model.Container{{Name: "app", ImageRef: "org/app:1.0.0"}}}
+		eng.SetFirstSeen(firstSeen) // as loaded from state after a restart
+		eng.setRecordFirstSeen(true)
+
+		run := func() ([]model.UpdateAvailable, int) {
+			reg.createdCalls = nil
+			found, _, _, err := eng.RunOnce(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return found, len(reg.createdCalls)
+		}
+		if found, n := run(); len(found) != 0 || n != minAgeProbes {
+			t.Fatalf("unknown=%v pass 1: found=%v lookups=%d, want pending after %d", unknownCreated, found, n, minAgeProbes)
+		}
+		// 1.0.25, 1.0.24, 1.0.23: the last one is old enough.
+		if found, n := run(); len(found) != 1 || found[0].LatestTag != "1.0.23" || n != 3 {
+			t.Fatalf("unknown=%v pass 2: found=%+v lookups=%d, want 1.0.23 after 3", unknownCreated, found, n)
+		}
+		// Steady state: only the matured candidate is verified again.
+		if found, n := run(); len(found) != 1 || found[0].LatestTag != "1.0.23" || n != 1 {
+			t.Fatalf("unknown=%v pass 3: found=%+v lookups=%d, want 1.0.23 after 1", unknownCreated, found, n)
+		}
+		if len(eng.youngCreated) != 7 {
+			t.Fatalf("unknown=%v young cache = %d entries, want 7", unknownCreated, len(eng.youngCreated))
+		}
+	}
+}
+
+// A tag re-pushed while its old build time was cached is judged by the new one.
+func TestMinAgeRepushedTagIsCheckedAgain(t *testing.T) {
+	reg := &agedRegistry{
+		modeTestRegistry: modeTestRegistry{host: imageref.DockerHubHost, listTags: []string{"1.0.0", "1.2.0"}},
+		created:          map[string]time.Time{"1.2.0": daysAgo(1)},
+	}
+	eng := newMinAgeEngine(t, reg, 3*24*time.Hour, nil, "")
+	if res := checkOne(t, eng, "org/app:1.0.0"); res.Status != statusPending {
+		t.Fatalf("status = %s, want pending", res.Status)
+	}
+	later := minAgeNow.Add(2*24*time.Hour + time.Hour)
+	eng.now = func() time.Time { return later }
+	reg.created["1.2.0"] = later.Add(-time.Hour)
+	if res := checkOne(t, eng, "org/app:1.0.0"); res.Status != statusPending {
+		t.Fatalf("re-pushed: status = %s, want pending", res.Status)
 	}
 }

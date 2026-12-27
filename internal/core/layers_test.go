@@ -285,3 +285,21 @@ func TestIgnoreRebuildsCachedAcrossPassesAndReusedByDescribe(t *testing.T) {
 		t.Fatalf("described = %+v, lookups %v", batch[0], reg.createdCalls)
 	}
 }
+
+// mongo:latest carries Ubuntu's version label on every release: a new release
+// must be reported despite ignore_rebuilds, without showing Ubuntu's version.
+func TestIgnoreRebuildsInheritedVersionLabel(t *testing.T) {
+	reg := rebuiltTo("")
+	reg.untrustedVersion = true
+	eng := newRebuildEngine(t, reg, true, nil)
+	res := checkPass(t, eng, digestApp(map[string]string{ociVersionLabel: "26.04"}))
+	if res.Update == nil {
+		t.Fatalf("status=%s reason=%q, want an update", res.Status, res.Reason)
+	}
+	eng.lastPass = registrypass.New(slog.Default())
+	batch := []model.UpdateAvailable{*res.Update}
+	eng.DescribeUpdates(context.Background(), batch)
+	if batch[0].CurrentVersion != "" || batch[0].LatestVersion != "" {
+		t.Fatalf("described = %+v, want no versions", batch[0])
+	}
+}
